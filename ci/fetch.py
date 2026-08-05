@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from urllib.parse import urldefrag, urljoin
 
 import httpx
+import htmldate
 import trafilatura
 from bs4 import BeautifulSoup
 from markdownify import markdownify as md
@@ -28,6 +29,23 @@ class FetchResult:
     text_md: str  # extracted markdown (trafilatura, markdown)
     links: list[str]  # absolute, defragged
     links_count: int
+    title: str = ""
+    headings: list[str] | None = None
+    published: str | None = None
+
+
+def extract_page_metadata(
+    html: str, url: str
+) -> tuple[str, list[str], str | None]:
+    """Extract optional positioning metadata without changing fetch behavior."""
+    soup = BeautifulSoup(html or "", "lxml")
+    title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    headings = [node.get_text(" ", strip=True) for node in soup.select("h1, h2")]
+    headings = [value for value in headings if value]
+    published = htmldate.find_date(
+        html or "", url=url, outputformat="%Y-%m"
+    )
+    return title, headings, published or None
 
 
 def _extract_links(html: str, base_url: str) -> list[str]:
@@ -152,6 +170,9 @@ def fetch_http(url: str, timeout: float = 20.0) -> FetchResult:
     text = _extract_text_plain(html) if is_html else ""
     text_md = _extract_text_markdown(html) if is_html else ""
     links = _extract_links(html, str(r.url)) if is_html else []
+    title, headings, published = (
+        extract_page_metadata(html, str(r.url)) if is_html else ("", [], None)
+    )
 
     # emergency fallback if trafilatura markdown is too short
     if is_html and len(text_md) < 300:
@@ -168,6 +189,9 @@ def fetch_http(url: str, timeout: float = 20.0) -> FetchResult:
         text_md=text_md,
         links=links,
         links_count=len(links),
+        title=title,
+        headings=headings,
+        published=published,
     )
 
 
@@ -182,6 +206,7 @@ def fetch_rendered(url: str, browser, timeout_ms: int = 30_000) -> FetchResult:
 
     text = _extract_text_plain(html)
     text_md = _extract_text_markdown(html)
+    title, headings, published = extract_page_metadata(html, url)
 
     # emergency fallback if trafilatura markdown is too short
     if len(text_md) < 300:
@@ -209,6 +234,9 @@ def fetch_rendered(url: str, browser, timeout_ms: int = 30_000) -> FetchResult:
         text_md=text_md,
         links=deduped,
         links_count=len(deduped),
+        title=title,
+        headings=headings,
+        published=published,
     )
 
 
