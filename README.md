@@ -120,6 +120,25 @@ their heading and timeline cells remain empty.
 
 The crawl and positioning-analysis path does not require an OpenAI API key.
 
+### Local wizard
+
+For the full crawl-to-results workflow in a browser:
+
+```bash
+python run_wizard.py
+```
+
+The wizard opens at `http://127.0.0.1:8765`. Its default sample mode creates
+a quick synthetic run without network access; switch to live mode to crawl the
+submitted domains before analysis. Each run is isolated beneath `runs/<run-id>/`
+and includes the crawl records, workbook, and both charts.
+
+To start the server without opening a browser or to use another port:
+
+```bash
+python run_wizard.py --no-browser --port 8770
+```
+
 ## Output Structure
 
 ```

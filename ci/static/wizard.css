@@ -129,9 +129,10 @@ figure img { display: block; width: 100%; min-height: 170px; object-fit: contain
   .masthead-note { margin-top: 18px; max-width: 470px; }
   .wizard-shell { display: block; min-height: 0; }
   .trace { padding: 18px 18px 14px; border-right: 0; border-bottom: 1px solid var(--rule); overflow-x: auto; }
-  .trace ol { display: flex; min-width: 520px; }
-  .trace li { min-height: 50px; flex: 1; padding: 32px 6px 0 0; }
+  .trace ol { display: flex; min-width: 0; }
+  .trace li { min-height: 50px; min-width: 0; flex: 1; padding: 32px 2px 0 0; }
   .trace li span { top: 0; }
+  .trace li b { font-size: 11px; }
   .trace li small { display: none; }
   .trace-line { left: 31px; right: 55px; top: 31px; width: auto; height: 2px; }
   .trace-line span { width: 0; height: 100%; transition-property: width; }
@@ -144,6 +145,7 @@ figure img { display: block; width: 100%; min-height: 170px; object-fit: contain
   .remove-theme { grid-column: 2; grid-row: 1; }
   .results-heading { display: block; }
   .results-heading .button { display: inline-block; margin-top: 18px; }
+  figcaption { align-items: flex-start; flex-direction: column; gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
