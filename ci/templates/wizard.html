@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Positioning workbench</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css') }}">
+</head>
+<body>
+  <main class="workbench">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Spyscraper / positioning run</p>
+        <h1>Map the language<br>everyone is claiming.</h1>
+      </div>
+      <p class="masthead-note">Crawl a market, define the phrases that matter, and see where the language has converged.</p>
+    </header>
+
+    <div class="wizard-shell">
+      <nav class="trace" aria-label="Wizard progress">
+        <div class="trace-line" aria-hidden="true"><span id="trace-fill"></span></div>
+        <ol>
+          <li class="is-active" data-step-label="Domains"><span>01</span><b>Domains</b><small>Set the field</small></li>
+          <li data-step-label="Themes"><span>02</span><b>Themes</b><small>Name the claims</small></li>
+          <li data-step-label="Review"><span>03</span><b>Review</b><small>Check the run</small></li>
+          <li data-step-label="Run"><span>04</span><b>Run</b><small>Crawl + analyze</small></li>
+          <li data-step-label="Results"><span>05</span><b>Results</b><small>Read the field</small></li>
+        </ol>
+      </nav>
+
+      <section class="stage-frame">
+        <div id="message" class="message" aria-live="polite"></div>
+
+        <section class="stage is-visible" data-stage="1" aria-labelledby="domains-title">
+          <div class="stage-heading">
+            <p class="step-code">01 / Input</p>
+            <h2 id="domains-title">Which sites define the field?</h2>
+            <p>One domain per line. Use sample mode for a quick walkthrough; live mode crawls the sites.</p>
+          </div>
+
+          <label class="field-label" for="domains">Domains</label>
+          <textarea id="domains" rows="6" spellcheck="false">alpha.example
+beta.example
+gamma.example</textarea>
+
+          <fieldset class="mode-switch">
+            <legend>Run mode</legend>
+            <label><input type="radio" name="mode" value="sample" checked><span><b>Sample</b><small>Fast, no network</small></span></label>
+            <label><input type="radio" name="mode" value="live"><span><b>Live crawl</b><small>Uses the real sites</small></span></label>
+          </fieldset>
+
+          <div class="field-grid">
+            <label><span>Pages per site</span><input id="max-pages" type="number" min="1" max="300" value="30"></label>
+            <label><span>Delay between pages</span><div class="suffix-input"><input id="crawl-delay" type="number" min="0.1" max="5" step="0.1" value="0.6"><span>sec</span></div></label>
+          </div>
+
+          <div class="actions"><span></span><button class="button primary" data-next>Define themes <span>→</span></button></div>
+        </section>
+
+        <section class="stage" data-stage="2" aria-labelledby="themes-title" hidden>
+          <div class="stage-heading">
+            <p class="step-code">02 / Language</p>
+            <h2 id="themes-title">What claims are you testing?</h2>
+            <p>Group equivalent phrases under one theme. Matching is case-insensitive.</p>
+          </div>
+          <div id="theme-list" class="theme-list"></div>
+          <button id="add-theme" class="text-button" type="button">+ Add another theme</button>
+
+          <label class="field-label" for="focus-domain">Highlight one domain <span class="optional">Optional</span></label>
+          <select id="focus-domain"><option value="">None</option></select>
+
+          <div class="actions"><button class="button quiet" data-back>Back</button><button class="button primary" data-next>Review run <span>→</span></button></div>
+        </section>
+
+        <section class="stage" data-stage="3" aria-labelledby="review-title" hidden>
+          <div class="stage-heading">
+            <p class="step-code">03 / Check</p>
+            <h2 id="review-title">Ready to map the language.</h2>
+            <p>One final check before Spyscraper starts.</p>
+          </div>
+          <div id="review-grid" class="review-grid"></div>
+          <div class="actions"><button class="button quiet" data-back>Back</button><button id="start-run" class="button primary">Run analysis <span>→</span></button></div>
+        </section>
+
+        <section class="stage" data-stage="4" aria-labelledby="run-title" hidden>
+          <div class="stage-heading">
+            <p class="step-code">04 / Processing</p>
+            <h2 id="run-title">Reading the field.</h2>
+            <p id="run-message">Preparing the run…</p>
+          </div>
+          <div class="meter" aria-label="Run progress"><span id="meter-fill"></span></div>
+          <div class="meter-label"><strong id="progress-value">0%</strong><span>Complete</span></div>
+          <ul id="domain-status" class="domain-status"></ul>
+        </section>
+
+        <section class="stage" data-stage="5" aria-labelledby="results-title" hidden>
+          <div class="stage-heading results-heading">
+            <div><p class="step-code">05 / Output</p><h2 id="results-title">The field, made visible.</h2></div>
+            <a id="workbook-download" class="button primary" href="#">Download workbook</a>
+          </div>
+          <div class="results-grid">
+            <figure><figcaption><b>Language saturation</b><span>Where themes appear</span></figcaption><img id="saturation-preview" alt="Language saturation chart"></figure>
+            <figure><figcaption><b>First-seen timeline</b><span>When language entered the field</span></figcaption><img id="timeline-preview" alt="First-seen language timeline"></figure>
+          </div>
+          <div class="actions"><button id="new-run" class="button quiet">Start another run</button><span></span></div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <template id="theme-row-template">
+    <div class="theme-row">
+      <label><span>Theme</span><input class="theme-name" type="text" maxlength="80" placeholder="e.g. Speed framing"></label>
+      <label><span>Phrases <small>comma-separated</small></span><input class="theme-phrases" type="text" placeholder="fast, instant, real-time"></label>
+      <button class="remove-theme" type="button" aria-label="Remove theme">×</button>
+    </div>
+  </template>
+  <script src="{{ url_for('static', filename='wizard.js') }}" defer></script>
+</body>
+</html>

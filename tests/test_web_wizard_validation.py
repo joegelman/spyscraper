@@ -74,3 +74,13 @@ def test_validate_job_spec_rejects_focus_outside_domain_set():
     payload["focus_domain"] = "gamma.example"
     with pytest.raises(ValueError, match="Focus"):
         validate_job_spec(payload)
+
+
+def test_validate_job_spec_rejects_markup_in_theme_content():
+    payload = valid_payload()
+    payload["themes"][0] = {
+        "name": "<script>alert(1)</script>",
+        "phrases": ["fast"],
+    }
+    with pytest.raises(ValueError, match="markup"):
+        validate_job_spec(payload)

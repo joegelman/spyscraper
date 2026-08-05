@@ -92,6 +92,8 @@ def validate_job_spec(payload: object) -> dict:
         key = name.casefold()
         if not name:
             raise ValueError("Theme names cannot be empty.")
+        if "<" in name or ">" in name:
+            raise ValueError("Theme content cannot contain HTML markup.")
         if key in seen_names:
             raise ValueError("Theme names must be unique.")
         phrases = item.get("phrases")
@@ -100,6 +102,8 @@ def validate_job_spec(payload: object) -> dict:
         cleaned = []
         for phrase in phrases:
             value = str(phrase or "").strip()
+            if "<" in value or ">" in value:
+                raise ValueError("Theme content cannot contain HTML markup.")
             if value and value not in cleaned:
                 cleaned.append(value)
         if not 1 <= len(cleaned) <= 20:
@@ -319,7 +323,7 @@ class WizardJobs:
 
 def create_app(run_root: str | Path = "runs", jobs: WizardJobs | None = None):
     """Create the localhost wizard application."""
-    from flask import Flask, jsonify, request, send_file, url_for
+    from flask import Flask, jsonify, render_template, request, send_file, url_for
 
     app = Flask(__name__)
     manager = jobs or WizardJobs(run_root)
@@ -335,7 +339,7 @@ def create_app(run_root: str | Path = "runs", jobs: WizardJobs | None = None):
 
     @app.get("/")
     def index():
-        return "<main><h1>Positioning wizard</h1></main>"
+        return render_template("wizard.html")
 
     @app.post("/api/jobs")
     def create_job():
