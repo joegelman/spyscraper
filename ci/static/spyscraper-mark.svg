@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Spyscraper mark</title>
+  <g fill="none" stroke="#252525" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 51V18l10-7 10 7v33" fill="#fff1a8"/>
+    <path d="M28 24h8M28 32h8M28 40h8"/>
+    <path d="M22 29 11 22M22 37 8 37M22 44 12 53M42 29l11-7M42 37h14M42 44l10 9"/>
+  </g>
+</svg>

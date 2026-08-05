@@ -105,8 +105,25 @@ function renderProgress(job) {
 
 function renderResults(job) {
   document.querySelector("#workbook-download").href = job.outputs.workbook.url;
+  document.querySelector("#bundle-download").href = job.outputs.all_outputs.url;
   document.querySelector("#saturation-preview").src = `${job.outputs.saturation.url}?v=${Date.now()}`;
   document.querySelector("#timeline-preview").src = `${job.outputs.timeline.url}?v=${Date.now()}`;
+  document.querySelector("#ai-status").textContent = `AI: ${job.ai_status || "not requested"}`;
+  const list = document.querySelector("#output-list");
+  list.replaceChildren();
+  Object.entries(job.outputs)
+    .filter(([key]) => !["saturation", "timeline"].includes(key))
+    .sort(([, a], [, b]) => a.label.localeCompare(b.label))
+    .forEach(([, output]) => {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      const link = document.createElement("a");
+      label.textContent = output.label;
+      link.href = output.url;
+      link.textContent = "Download";
+      item.append(label, link);
+      list.append(item);
+    });
   showStep(5);
 }
 
