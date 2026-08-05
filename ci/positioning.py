@@ -176,3 +176,229 @@ def analyze(
         },
         "timeline": timeline,
     }
+
+
+def export_xlsx(
+    result: dict, out_path: str | Path, focus_domain: str | None = None
+) -> Path:
+    """Export analysis as a compact, auditable Excel workbook."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    domains = result["domains"]
+    themes = result["themes"]
+    if not domains:
+        raise ValueError("Cannot export an analysis with no domains.")
+    focus_domain = registered_domain(focus_domain or "")
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+
+    header_fill = PatternFill("solid", fgColor="1F2937")
+    header_font = Font(name="Arial", bold=True, color="FFFFFF")
+    focus_fill = PatternFill("solid", fgColor="FDE68A")
+    presence_fill = PatternFill("solid", fgColor="FECACA")
+
+    def configure(sheet, header_row: int = 1) -> None:
+        sheet.freeze_panes = f"B{header_row + 1}"
+        sheet.auto_filter.ref = sheet.dimensions
+        for cell in sheet[header_row]:
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center")
+        sheet.column_dimensions["A"].width = 30
+
+    def highlight_focus(sheet, offset: int = 2) -> None:
+        if focus_domain in domains:
+            cell = sheet.cell(row=1, column=domains.index(focus_domain) + offset)
+            cell.fill = focus_fill
+            cell.font = Font(name="Arial", bold=True, color="111111")
+
+    summary = workbook.create_sheet("Summary")
+    summary.append(["Language saturation summary", "Anywhere", "Homepage", "Headings"])
+    for theme in themes:
+        summary.append(
+            [
+                theme,
+                sum(result["theme_present"][theme].values()) / len(domains),
+                sum(result["theme_on_home"][theme].values()) / len(domains),
+                sum(result["theme_heading_present"][theme].values()) / len(domains),
+            ]
+        )
+    configure(summary)
+    summary.column_dimensions["B"].width = 14
+    summary.column_dimensions["C"].width = 14
+    summary.column_dimensions["D"].width = 14
+    for row in summary.iter_rows(min_row=2, min_col=2, max_col=4):
+        for cell in row:
+            cell.number_format = "0%"
+
+    presence = workbook.create_sheet("Presence")
+    presence.append(["Theme", *domains, "# claiming", "% of set"])
+    for theme in themes:
+        presence.append([theme, *[result["theme_present"][theme][d] for d in domains]])
+        row = presence.max_row
+        first = get_column_letter(2)
+        last = get_column_letter(len(domains) + 1)
+        total_col = len(domains) + 2
+        presence.cell(row, total_col, f"=SUM({first}{row}:{last}{row})")
+        presence.cell(row, total_col + 1, f"={get_column_letter(total_col)}{row}/{len(domains)}")
+        presence.cell(row, total_col + 1).number_format = "0%"
+        for column in range(2, len(domains) + 2):
+            if presence.cell(row, column).value:
+                presence.cell(row, column).fill = presence_fill
+    configure(presence)
+    highlight_focus(presence)
+
+    mentions = workbook.create_sheet("Mentions")
+    mentions.append(["Theme", *domains, "Total"])
+    for theme in themes:
+        mentions.append([theme, *[result["theme_counts"][theme].get(d, 0) for d in domains]])
+        row = mentions.max_row
+        mentions.cell(
+            row,
+            len(domains) + 2,
+            f"=SUM(B{row}:{get_column_letter(len(domains) + 1)}{row})",
+        )
+    configure(mentions)
+    highlight_focus(mentions)
+
+    terms = workbook.create_sheet("Terms")
+    terms.append(["Theme", "Term", *domains, "Total"])
+    for theme in themes:
+        for term, counts in result["term_counts"][theme].items():
+            values = [counts.get(domain, 0) for domain in domains]
+            terms.append([theme, term, *values])
+            row = terms.max_row
+            terms.cell(
+                row,
+                len(domains) + 3,
+                f"=SUM(C{row}:{get_column_letter(len(domains) + 2)}{row})",
+            )
+    configure(terms)
+    terms.column_dimensions["B"].width = 24
+    highlight_focus(terms, offset=3)
+
+    headings = workbook.create_sheet("Headings")
+    headings.append(["Theme", *domains, "Total mentions", "% of set"])
+    for theme in themes:
+        headings.append(
+            [theme, *[result["theme_heading_counts"][theme].get(d, 0) for d in domains]]
+        )
+        row = headings.max_row
+        last = get_column_letter(len(domains) + 1)
+        total_col = len(domains) + 2
+        headings.cell(row, total_col, f"=SUM(B{row}:{last}{row})")
+        headings.cell(row, total_col + 1, f'=COUNTIF(B{row}:{last}{row},">0")/{len(domains)}')
+        headings.cell(row, total_col + 1).number_format = "0%"
+    configure(headings)
+    highlight_focus(headings)
+
+    timeline = workbook.create_sheet("Timeline")
+    timeline.append(["Theme", *domains])
+    for theme in themes:
+        timeline.append([theme, *[result["timeline"][theme].get(d, "") for d in domains]])
+    configure(timeline)
+    highlight_focus(timeline)
+
+    for sheet in workbook.worksheets:
+        for index, domain in enumerate(domains, start=2):
+            sheet.column_dimensions[get_column_letter(index)].width = max(14, len(domain) + 2)
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    workbook.save(out_path)
+    return out_path
+
+
+def make_saturation_chart(result: dict, out_path: str | Path) -> Path:
+    """Plot site, homepage, and heading share for every configured theme."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    domains = result["domains"]
+    if not domains:
+        raise ValueError("Cannot chart an analysis with no domains.")
+    themes = result["themes"]
+    series = {
+        "anywhere": [sum(result["theme_present"][t].values()) / len(domains) for t in themes],
+        "homepage": [sum(result["theme_on_home"][t].values()) / len(domains) for t in themes],
+        "headings": [sum(result["theme_heading_present"][t].values()) / len(domains) for t in themes],
+    }
+    order = sorted(range(len(themes)), key=lambda index: series["anywhere"][index])
+    themes = [themes[index] for index in order]
+    for name in series:
+        series[name] = [series[name][index] for index in order]
+
+    y = list(range(len(themes)))
+    fig, axis = plt.subplots(figsize=(9, max(4.6, len(themes) * 0.65)))
+    styles = [("anywhere", 0.25, "#94A3B8"), ("homepage", 0, "#DC2626"), ("headings", -0.25, "#F59E0B")]
+    for label, offset, color in styles:
+        axis.barh([value + offset for value in y], series[label], height=0.24, color=color, label=label)
+    axis.set_yticks(y)
+    axis.set_yticklabels(themes)
+    axis.set_xlim(0, 1)
+    axis.xaxis.set_major_formatter(lambda value, _: f"{int(value * 100)}%")
+    axis.set_xlabel(f"Share of analyzed domains (n={len(domains)})")
+    axis.set_title("Category-language saturation")
+    axis.legend(loc="lower right", frameon=False)
+    fig.tight_layout()
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
+
+
+def make_timeline_chart(
+    result: dict, out_path: str | Path, timeline_themes: list[str] | None = None
+) -> Path:
+    """Plot first-seen months for selected configured themes."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.dates as mdates
+    import matplotlib.pyplot as plt
+    from datetime import datetime
+
+    themes = timeline_themes or result["themes"][:2]
+    unknown = sorted(set(themes) - set(result["themes"]))
+    if unknown:
+        raise ValueError(f"Unknown timeline themes: {', '.join(unknown)}")
+    points = []
+    for theme in themes:
+        for domain, month in result["timeline"].get(theme, {}).items():
+            points.append((domain, theme, datetime.strptime(month, "%Y-%m")))
+
+    fig, axis = plt.subplots(figsize=(10, max(3.2, len(result["domains"]) * 0.6 + 1.5)))
+    if not points:
+        axis.text(0.5, 0.5, "No dated matching pages found", ha="center", va="center", transform=axis.transAxes, color="#64748B")
+        axis.axis("off")
+    else:
+        domains = sorted({domain for domain, _, _ in points})
+        positions = {domain: index for index, domain in enumerate(domains)}
+        colors = plt.get_cmap("tab10")
+        for theme_index, theme in enumerate(themes):
+            theme_points = [(domain, date) for domain, point_theme, date in points if point_theme == theme]
+            axis.scatter(
+                [date for _, date in theme_points],
+                [positions[domain] for domain, _ in theme_points],
+                label=theme,
+                color=colors(theme_index),
+                s=80,
+            )
+        axis.set_yticks(list(positions.values()))
+        axis.set_yticklabels(domains)
+        axis.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+        axis.set_title("First-seen language timeline")
+        axis.legend(frameon=False)
+        axis.grid(axis="x", linestyle="--", alpha=0.35)
+        fig.autofmt_xdate()
+    fig.tight_layout()
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return out_path
