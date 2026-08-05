@@ -58,6 +58,10 @@ def test_export_xlsx_writes_auditable_sheets_and_formulas(tmp_path):
     assert workbook["Headings"]["D2"].value == "=SUM(B2:C2)"
     assert workbook["Headings"]["E2"].value == "=COUNTIF(B2:C2,\">0\")/2"
     assert workbook["Timeline"]["B2"].value == "2025-04"
+    for sheet in workbook.worksheets:
+        assert sheet.sheet_view.showGridLines is False
+        assert sheet.page_setup.orientation == "landscape"
+        assert sheet.page_setup.fitToWidth == 1
 
 
 def test_charts_are_created_for_data_and_missing_dates(tmp_path):

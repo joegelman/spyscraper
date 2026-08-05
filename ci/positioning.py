@@ -202,6 +202,11 @@ def export_xlsx(
     def configure(sheet, header_row: int = 1) -> None:
         sheet.freeze_panes = f"B{header_row + 1}"
         sheet.auto_filter.ref = sheet.dimensions
+        sheet.sheet_view.showGridLines = False
+        sheet.page_setup.orientation = "landscape"
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
         for cell in sheet[header_row]:
             cell.fill = header_fill
             cell.font = header_font
@@ -391,6 +396,7 @@ def make_timeline_chart(
             )
         axis.set_yticks(list(positions.values()))
         axis.set_yticklabels(domains)
+        axis.xaxis.set_major_locator(mdates.MonthLocator())
         axis.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
         axis.set_title("First-seen language timeline")
         axis.legend(frameon=False)
