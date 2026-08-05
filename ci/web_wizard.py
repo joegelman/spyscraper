@@ -2,7 +2,20 @@
 from __future__ import annotations
 
 import re
+import json
+import threading
+from copy import deepcopy
+from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
+
+from ci.positioning import (
+    analyze,
+    export_xlsx,
+    load_pages,
+    make_saturation_chart,
+    make_timeline_chart,
+)
 
 
 HOST_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
@@ -115,3 +128,190 @@ def validate_job_spec(payload: object) -> dict:
         "focus_domain": focus_domain,
         "timeline_themes": timeline_themes[:4],
     }
+
+
+class WizardJobs:
+    """Run one crawl-and-analysis job at a time in a background thread."""
+
+    OUTPUTS = {
+        "workbook": ("positioning/positioning_saturation.xlsx", "Analysis workbook"),
+        "saturation": ("positioning/positioning_saturation.png", "Saturation chart"),
+        "timeline": ("positioning/positioning_timeline.png", "Timeline chart"),
+    }
+
+    def __init__(self, run_root: str | Path, crawl_fn=None):
+        if crawl_fn is None:
+            from ci.crawl import crawl_site
+
+            crawl_fn = crawl_site
+        self.run_root = Path(run_root)
+        self.crawl_fn = crawl_fn
+        self._lock = threading.Lock()
+        self._jobs: dict[str, dict] = {}
+        self._active_job: str | None = None
+
+    def start(self, spec: dict) -> dict:
+        with self._lock:
+            if self._active_job:
+                active = self._jobs.get(self._active_job, {})
+                if active.get("status") in {"queued", "running"}:
+                    raise RuntimeError("A positioning job is already running.")
+            job_id = uuid4().hex[:12]
+            job = {
+                "id": job_id,
+                "status": "queued",
+                "progress": 0,
+                "message": "Preparing run",
+                "domains": [
+                    {"name": domain, "status": "waiting"}
+                    for domain in spec["domains"]
+                ],
+                "outputs": {},
+                "spec": deepcopy(spec),
+            }
+            self._jobs[job_id] = job
+            self._active_job = job_id
+        thread = threading.Thread(target=self._run, args=(job_id,), daemon=True)
+        thread.start()
+        return self.get(job_id)
+
+    def get(self, job_id: str) -> dict:
+        with self._lock:
+            if job_id not in self._jobs:
+                raise KeyError(job_id)
+            snapshot = deepcopy(self._jobs[job_id])
+        snapshot.pop("spec", None)
+        return snapshot
+
+    def resolve_output(self, job_id: str, key: str) -> Path:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or key not in job.get("outputs", {}):
+                raise KeyError(key)
+            relative = job["outputs"][key]["path"]
+        job_root = (self.run_root / job_id).resolve()
+        target = (job_root / relative).resolve()
+        if not target.is_relative_to(job_root) or not target.is_file():
+            raise KeyError(key)
+        return target
+
+    def _update(self, job_id: str, **changes) -> None:
+        with self._lock:
+            self._jobs[job_id].update(changes)
+
+    def _set_domain(self, job_id: str, domain: str, status: str, error=None) -> None:
+        with self._lock:
+            for item in self._jobs[job_id]["domains"]:
+                if item["name"] == domain:
+                    item["status"] = status
+                    if error:
+                        item["error"] = str(error)
+                    break
+
+    def _write_sample(self, job_root: Path, spec: dict, job_id: str) -> None:
+        domain_count = len(spec["domains"])
+        for index, domain in enumerate(spec["domains"]):
+            self._set_domain(job_id, domain, "running")
+            phrases = []
+            for theme_index, terms in enumerate(spec["themes"].values()):
+                if (index + theme_index) % 2 == 0 or index == 0:
+                    phrases.append(terms[0])
+            homepage = {
+                "final_url": f"https://{domain}/",
+                "text": f"A sample page about {' '.join(phrases)}.",
+                "title": f"{phrases[0].title()} work" if phrases else "Sample work",
+                "headings": ["A clear sample result"],
+                "published": None,
+            }
+            first_theme = next(iter(spec["themes"].values()))[0]
+            article = {
+                "final_url": f"https://{domain}/news/example",
+                "text": f"An update about {first_theme}.",
+                "title": "Sample update",
+                "headings": ["What changed"],
+                "published": f"2025-{min(index + 1, 12):02d}",
+            }
+            crawl_dir = job_root / "data" / domain / "crawl"
+            crawl_dir.mkdir(parents=True, exist_ok=True)
+            records = "\n".join(json.dumps(record) for record in (homepage, article))
+            (crawl_dir / "pages.jsonl").write_text(records + "\n", encoding="utf-8")
+            self._set_domain(job_id, domain, "complete")
+            self._update(
+                job_id,
+                progress=10 + round(((index + 1) / domain_count) * 60),
+                message=f"Prepared sample for {domain}",
+            )
+
+    def _crawl_live(self, job_root: Path, spec: dict, job_id: str) -> None:
+        domain_count = len(spec["domains"])
+        for index, domain in enumerate(spec["domains"]):
+            self._set_domain(job_id, domain, "running")
+            try:
+                self.crawl_fn(
+                    start_url=f"https://www.{domain}/",
+                    max_pages=spec["max_pages"],
+                    out_dir=str(job_root / "data" / domain / "crawl"),
+                    delay=spec["delay"],
+                    include_subdomains=True,
+                )
+                self._set_domain(job_id, domain, "complete")
+            except Exception as exc:
+                self._set_domain(job_id, domain, "failed", exc)
+            self._update(
+                job_id,
+                progress=5 + round(((index + 1) / domain_count) * 70),
+                message=f"Finished crawl step for {domain}",
+            )
+
+    def _run(self, job_id: str) -> None:
+        with self._lock:
+            spec = deepcopy(self._jobs[job_id]["spec"])
+        job_root = self.run_root / job_id
+        try:
+            self._update(job_id, status="running", progress=3, message="Starting")
+            if spec["mode"] == "sample":
+                self._write_sample(job_root, spec, job_id)
+            else:
+                self._crawl_live(job_root, spec, job_id)
+
+            pages = load_pages(job_root / "data")
+            if len(pages) < 2:
+                raise RuntimeError("At least two domains must produce crawl data.")
+            self._update(job_id, progress=82, message="Analyzing language themes")
+            result = analyze(pages, spec["themes"])
+            output_dir = job_root / "positioning"
+            export_xlsx(
+                result,
+                output_dir / "positioning_saturation.xlsx",
+                focus_domain=spec["focus_domain"],
+            )
+            self._update(job_id, progress=90, message="Drawing saturation chart")
+            make_saturation_chart(result, output_dir / "positioning_saturation.png")
+            self._update(job_id, progress=96, message="Drawing timeline chart")
+            make_timeline_chart(
+                result,
+                output_dir / "positioning_timeline.png",
+                spec["timeline_themes"],
+            )
+            manifest = {
+                key: {"path": path, "label": label}
+                for key, (path, label) in self.OUTPUTS.items()
+            }
+            self._update(
+                job_id,
+                status="completed",
+                progress=100,
+                message="Analysis complete",
+                outputs=manifest,
+            )
+        except Exception as exc:
+            self._update(
+                job_id,
+                status="failed",
+                message="Run failed",
+                error=str(exc),
+            )
+        finally:
+            with self._lock:
+                if self._active_job == job_id:
+                    self._active_job = None
