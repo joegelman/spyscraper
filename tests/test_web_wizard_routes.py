@@ -51,10 +51,16 @@ def test_job_routes_run_and_serve_manifest_outputs(tmp_path):
 
     workbook = client.get(completed["outputs"]["workbook"]["url"])
     chart = client.get(completed["outputs"]["saturation"]["url"])
+    corpus = client.get(completed["outputs"]["raw_corpus"]["url"])
+    bundle = client.get(completed["outputs"]["all_outputs"]["url"])
     assert workbook.status_code == 200
     assert workbook.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     assert chart.status_code == 200
     assert chart.mimetype == "image/png"
+    assert corpus.status_code == 200
+    assert corpus.mimetype in {"text/markdown", "text/plain"}
+    assert bundle.status_code == 200
+    assert bundle.mimetype in {"application/zip", "application/x-zip-compressed"}
 
 
 def test_routes_return_json_errors_for_bad_requests_and_unknown_jobs(tmp_path):

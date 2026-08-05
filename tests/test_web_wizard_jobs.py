@@ -1,6 +1,8 @@
 import threading
 import time
 import zipfile
+import json
+from pathlib import Path
 
 import pytest
 
@@ -102,6 +104,39 @@ def test_zip_contains_complete_run_but_not_itself(tmp_path):
     assert "positioning/positioning_saturation.xlsx" in names
     assert "data/alpha.example/export/core_web_content_scrape.xlsx" in names
     assert "positioning/all_outputs.zip" not in names
+
+
+def test_live_job_adds_optional_ai_reports_when_key_is_available(tmp_path, monkeypatch):
+    def fake_crawl(**kwargs):
+        crawl_dir = Path(kwargs["out_dir"])
+        domain = kwargs["start_url"].split("www.")[-1].strip("/")
+        crawl_dir.mkdir(parents=True, exist_ok=True)
+        page = {
+            "final_url": f"https://{domain}/",
+            "title": "Fast and trusted",
+            "headings": ["Fast work"],
+            "text": "Fast and trusted evidence. " * 12,
+        }
+        (crawl_dir / "pages.jsonl").write_text(json.dumps(page) + "\n")
+
+    def fake_subprocess(command, **kwargs):
+        out_path = Path(command[command.index("--out") + 1])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"generated")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "configured-for-test")
+    monkeypatch.setattr("ci.web_wizard.subprocess.run", fake_subprocess)
+    jobs = WizardJobs(tmp_path, crawl_fn=fake_crawl)
+    spec = sample_spec()
+    spec["mode"] = "live"
+
+    created = jobs.start(spec)
+    completed = wait_for_terminal(jobs, created["id"])
+
+    assert completed["status"] == "completed", completed.get("error")
+    assert completed["ai_status"] == "complete"
+    assert "alpha_example_ai_scrape" in completed["outputs"]
+    assert "alpha_example_offering_map" in completed["outputs"]
 
 
 def test_only_one_job_can_run_at_a_time(tmp_path):
