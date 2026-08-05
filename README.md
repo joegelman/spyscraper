@@ -16,6 +16,13 @@ Point it at a competitor's domain and get back:
 Domain → Crawl → Score/Trim → Evidence Packs → XLSX → Summarize → DOCX
 ```
 
+Spyscraper can also compare user-defined language themes across multiple
+crawled domains:
+
+```
+Multiple domains → Crawl → Positioning analysis → XLSX + charts
+```
+
 | Step | Output |
 |------|--------|
 | 1. Crawl | `pages.jsonl` — raw page content |
@@ -62,6 +69,56 @@ python run_synthesize.py     # Build evidence packs
 python run_report.py         # Generate XLSX
 python run_offering_map.py   # Generate DOCX
 ```
+
+## Cross-Domain Positioning Analysis
+
+The positioning analyzer measures how widely configurable language themes
+appear across a set of crawled websites. It separates site-wide presence,
+homepage usage, and title/heading prominence, and can plot when themes first
+appeared on dated pages.
+
+First crawl each domain into its own directory:
+
+```bash
+python run_crawl.py \
+  --domain alpha.example \
+  --out data/alpha.example/crawl \
+  --max-pages 60
+
+python run_crawl.py \
+  --domain beta.example \
+  --out data/beta.example/crawl \
+  --max-pages 60
+```
+
+Then run the cross-domain analysis with a theme configuration:
+
+```bash
+python run_positioning.py \
+  --root data \
+  --out positioning \
+  --themes examples/positioning_themes.example.json \
+  --focus alpha.example
+```
+
+The theme file is a JSON object whose keys are theme labels and whose values
+are lists of phrases to count. The example file is a neutral starting point;
+copy it and replace the themes with language relevant to the market being
+studied.
+
+The analyzer writes:
+
+- `positioning_saturation.xlsx` — summary, presence, mentions, phrase-level,
+  heading-prominence, and first-seen timeline sheets
+- `positioning_saturation.png` — site/homepage/heading share comparison
+- `positioning_timeline.png` — selected themes plotted by first-seen month
+
+Use repeated `--timeline-theme "Theme name"` options to choose timeline
+series. Without them, the first two configured themes are used. Crawls made
+before title, heading, and publication-date metadata was added still work;
+their heading and timeline cells remain empty.
+
+The crawl and positioning-analysis path does not require an OpenAI API key.
 
 ## Output Structure
 
