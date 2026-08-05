@@ -1,5 +1,6 @@
 import threading
 import time
+import zipfile
 
 import pytest
 
@@ -40,10 +41,67 @@ def test_sample_job_completes_with_expected_outputs(tmp_path):
 
     assert completed["status"] == "completed", completed.get("error")
     assert completed["progress"] == 100
-    assert set(completed["outputs"]) == {"workbook", "saturation", "timeline"}
+    assert {
+        "workbook",
+        "saturation",
+        "timeline",
+        "raw_corpus",
+        "all_outputs",
+        "alpha_example_scrape",
+        "alpha_example_evidence",
+        "alpha_example_synthesis_input",
+        "alpha_example_synthesis_prompt",
+    } <= set(completed["outputs"])
     assert all(item["status"] == "complete" for item in completed["domains"])
     for key in completed["outputs"]:
         assert jobs.resolve_output(created["id"], key).is_file()
+
+
+def test_raw_corpus_is_paginated_and_links_every_domain(tmp_path):
+    jobs = WizardJobs(tmp_path)
+    created = jobs.start(sample_spec())
+    completed = wait_for_terminal(jobs, created["id"])
+
+    corpus = jobs.resolve_output(created["id"], "raw_corpus").read_text()
+
+    assert "# Raw crawl corpus" in corpus
+    assert "## Contents" in corpus
+    assert "[alpha.example](#domain-alpha-example)" in corpus
+    assert "<!-- PAGE 1 -->" in corpus
+    assert "Page 1 of 6" in corpus
+    assert "Source: https://alpha.example/" in corpus
+    assert "## Crawl failures" in corpus
+
+
+def test_sample_job_builds_deterministic_domain_reports(tmp_path):
+    jobs = WizardJobs(tmp_path)
+    created = jobs.start(sample_spec())
+    completed = wait_for_terminal(jobs, created["id"])
+    domain_root = tmp_path / created["id"] / "data" / "alpha.example"
+
+    assert completed["ai_status"] == "skipped in sample mode"
+    assert (domain_root / "scored" / "pages_scored.jsonl").is_file()
+    assert (domain_root / "scored" / "snippets.jsonl").is_file()
+    assert (domain_root / "scored" / "keep_urls.txt").is_file()
+    assert (domain_root / "evidence" / "evidence_packs.jsonl").is_file()
+    assert (domain_root / "export" / "core_web_content_scrape.xlsx").is_file()
+    assert (domain_root / "export" / "synthesis_input.json").is_file()
+    assert (domain_root / "export" / "synthesis_prompt.txt").is_file()
+
+
+def test_zip_contains_complete_run_but_not_itself(tmp_path):
+    jobs = WizardJobs(tmp_path)
+    created = jobs.start(sample_spec())
+    wait_for_terminal(jobs, created["id"])
+
+    archive = jobs.resolve_output(created["id"], "all_outputs")
+    with zipfile.ZipFile(archive) as bundle:
+        names = set(bundle.namelist())
+
+    assert "positioning/raw_corpus.md" in names
+    assert "positioning/positioning_saturation.xlsx" in names
+    assert "data/alpha.example/export/core_web_content_scrape.xlsx" in names
+    assert "positioning/all_outputs.zip" not in names
 
 
 def test_only_one_job_can_run_at_a_time(tmp_path):

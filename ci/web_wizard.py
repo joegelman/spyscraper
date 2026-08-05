@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import re
 import json
+import os
+import subprocess
+import sys
 import threading
 from copy import deepcopy
 from pathlib import Path
@@ -15,6 +18,12 @@ from ci.positioning import (
     load_pages,
     make_saturation_chart,
     make_timeline_chart,
+)
+from ci.run_artifacts import (
+    build_domain_artifacts,
+    output_key,
+    write_raw_corpus,
+    write_run_zip,
 )
 
 
@@ -141,6 +150,8 @@ class WizardJobs:
         "workbook": ("positioning/positioning_saturation.xlsx", "Analysis workbook"),
         "saturation": ("positioning/positioning_saturation.png", "Saturation chart"),
         "timeline": ("positioning/positioning_timeline.png", "Timeline chart"),
+        "raw_corpus": ("positioning/raw_corpus.md", "Raw paginated corpus"),
+        "all_outputs": ("positioning/all_outputs.zip", "Complete output bundle"),
     }
 
     def __init__(self, run_root: str | Path, crawl_fn=None):
@@ -282,6 +293,22 @@ class WizardJobs:
             if len(pages) < 2:
                 raise RuntimeError("At least two domains must produce crawl data.")
             self._update(job_id, progress=82, message="Analyzing language themes")
+            domain_outputs = {}
+            successful_domains = []
+            for domain_state in self.get(job_id)["domains"]:
+                if domain_state["status"] != "complete":
+                    continue
+                domain = domain_state["name"]
+                try:
+                    domain_outputs.update(
+                        build_domain_artifacts(job_root / "data" / domain, domain)
+                    )
+                    successful_domains.append(domain)
+                except Exception as exc:
+                    self._set_domain(job_id, domain, "report failed", exc)
+            if len(successful_domains) < 2:
+                raise RuntimeError("At least two domains must produce deterministic reports.")
+
             result = analyze(pages, spec["themes"])
             output_dir = job_root / "positioning"
             export_xlsx(
@@ -297,16 +324,82 @@ class WizardJobs:
                 output_dir / "positioning_timeline.png",
                 spec["timeline_themes"],
             )
+            failures = [
+                item for item in self.get(job_id)["domains"]
+                if item["status"] in {"failed", "report failed"}
+            ]
+            write_raw_corpus(
+                job_root / "data", output_dir / "raw_corpus.md", failures=failures
+            )
             manifest = {
                 key: {"path": path, "label": label}
                 for key, (path, label) in self.OUTPUTS.items()
             }
+            manifest.update({
+                key: {"path": path, "label": label}
+                for key, (path, label) in domain_outputs.items()
+            })
+            ai_status = "skipped in sample mode"
+            if spec["mode"] == "live":
+                if os.environ.get("OPENAI_API_KEY"):
+                    ai_failures = []
+                    for domain in successful_domains:
+                        export_dir = job_root / "data" / domain / "export"
+                        scrape_path = export_dir / "core_web_content_scrape.xlsx"
+                        summary_path = export_dir / "core_web_content_scrape_summarized.xlsx"
+                        offering_path = export_dir / "competitive_offering_map.docx"
+                        try:
+                            subprocess.run(
+                                [
+                                    sys.executable,
+                                    "ci/summarize_xlsx_openai.py",
+                                    "--xlsx", str(scrape_path),
+                                    "--out", str(summary_path),
+                                    "--model", "gpt-5-mini",
+                                ],
+                                check=True,
+                                cwd=Path(__file__).resolve().parents[1],
+                                env=os.environ.copy(),
+                            )
+                            subprocess.run(
+                                [
+                                    sys.executable,
+                                    "ci/make_offering_docx_openai.py",
+                                    "--vendor", domain,
+                                    "--domain", domain,
+                                    "--xlsx", str(summary_path),
+                                    "--out", str(offering_path),
+                                    "--model", "gpt-5-mini",
+                                    "--max-rows", "20",
+                                ],
+                                check=True,
+                                cwd=Path(__file__).resolve().parents[1],
+                                env=os.environ.copy(),
+                            )
+                            prefix = f"data/{domain}/export"
+                            for key, path, label in (
+                                ("ai_scrape", f"{prefix}/{summary_path.name}", f"{domain} — AI-summarized workbook"),
+                                ("offering_map", f"{prefix}/{offering_path.name}", f"{domain} — offering map"),
+                            ):
+                                manifest[output_key(domain, key)] = {
+                                    "path": path, "label": label
+                                }
+                        except Exception as exc:
+                            ai_failures.append(f"{domain}: {exc}")
+                    ai_status = (
+                        "complete" if not ai_failures
+                        else "optional reports failed — " + "; ".join(ai_failures)
+                    )
+                else:
+                    ai_status = "skipped; OPENAI_API_KEY is not configured"
+            write_run_zip(job_root, output_dir / "all_outputs.zip")
             self._update(
                 job_id,
                 status="completed",
                 progress=100,
                 message="Analysis complete",
                 outputs=manifest,
+                ai_status=ai_status,
             )
         except Exception as exc:
             self._update(
