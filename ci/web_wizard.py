@@ -315,3 +315,54 @@ class WizardJobs:
             with self._lock:
                 if self._active_job == job_id:
                     self._active_job = None
+
+
+def create_app(run_root: str | Path = "runs", jobs: WizardJobs | None = None):
+    """Create the localhost wizard application."""
+    from flask import Flask, jsonify, request, send_file, url_for
+
+    app = Flask(__name__)
+    manager = jobs or WizardJobs(run_root)
+    app.config["WIZARD_JOBS"] = manager
+
+    def public_snapshot(snapshot: dict) -> dict:
+        enriched = deepcopy(snapshot)
+        job_id = enriched["id"]
+        for key, output in enriched.get("outputs", {}).items():
+            output.pop("path", None)
+            output["url"] = url_for("download_output", job_id=job_id, key=key)
+        return enriched
+
+    @app.get("/")
+    def index():
+        return "<main><h1>Positioning wizard</h1></main>"
+
+    @app.post("/api/jobs")
+    def create_job():
+        try:
+            spec = validate_job_spec(request.get_json(silent=True))
+            snapshot = manager.start(spec)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except RuntimeError as exc:
+            return jsonify(error=str(exc)), 409
+        body = public_snapshot(snapshot)
+        body["status_url"] = url_for("job_status", job_id=snapshot["id"])
+        return jsonify(body), 202
+
+    @app.get("/api/jobs/<job_id>")
+    def job_status(job_id: str):
+        try:
+            return jsonify(public_snapshot(manager.get(job_id)))
+        except KeyError:
+            return jsonify(error="Job not found."), 404
+
+    @app.get("/api/jobs/<job_id>/outputs/<key>")
+    def download_output(job_id: str, key: str):
+        try:
+            path = manager.resolve_output(job_id, key)
+        except KeyError:
+            return jsonify(error="Output not found."), 404
+        return send_file(path, as_attachment=key == "workbook", download_name=path.name)
+
+    return app
