@@ -75,5 +75,5 @@ def test_main_run_is_the_default_and_review_mentions_enabled_ai(tmp_path):
     assert 'name="mode" value="live" checked' in html
     assert "Main run" in html
     assert "Demo run" in html
-    assert "Main run is the default for the complete workflow; choose Demo run for a fast preview without touching the network." in html
+    assert "Main run is the default for the complete workflow; choose Demo run for a fast preview without crawling submitted websites." in html
     assert "AI reports enabled" in html
