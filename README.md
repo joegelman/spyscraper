@@ -1,97 +1,121 @@
-![SpyScraper logo](https://cdn.midjourney.com/5850ec40-edcd-4771-8ec8-4ff031a990fe/0_2.png)
+<p align="center">
+  <img src="docs/assets/spyscraper-mark.png" width="112" alt="Spyscraper">
+</p>
 
-# SpyScraper
+# Spyscraper
 
-Automated competitive intelligence pipeline that crawls competitor websites, extracts key content, and generates structured analysis using OpenAI.
+Spyscraper turns a market’s public websites into source evidence, per-company reports, and a cross-market map of the language everyone is claiming.
 
-## What It Does
+It runs locally. Start with a deterministic sample, then switch to a live crawl when the workflow looks right.
 
-Point it at a competitor's domain and get back:
-- **XLSX** — Structured scrape of all web content with AI-generated summaries
-- **DOCX** — Competitive offering map ready for sales enablement
+![Spyscraper local wizard](docs/assets/wizard.png)
 
-## Pipeline
-
-```
-Domain → Crawl → Score/Trim → Evidence Packs → XLSX → Summarize → DOCX
-```
-
-Spyscraper can also compare user-defined language themes across multiple
-crawled domains:
-
-```
-Multiple domains → Crawl → Positioning analysis → XLSX + charts
-```
-
-| Step | Output |
-|------|--------|
-| 1. Crawl | `pages.jsonl` — raw page content |
-| 2. Trim/Score | `pages_scored.jsonl`, `snippets.jsonl` — ranked paragraphs |
-| 3. Evidence | `evidence_packs.jsonl` — grouped by topic |
-| 4. Export | `core_web_content_scrape.xlsx` — structured data |
-| 5. Summarize | AI summaries added to XLSX |
-| 6. Offering Map | `competitive_offering_map.docx` — final deliverable |
-
-## Quick Start
+## Quick start
 
 ```bash
-# Clone and setup
 git clone https://github.com/joegelman/spyscraper.git
 cd spyscraper
-python -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# Set OpenAI key
-export OPENAI_API_KEY="sk-..."
-
-# Run the wizard
-python -m ci.wizard
+python run_wizard.py
 ```
 
-## Wizard Options
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765), keep **Sample** selected, and run the pre-filled example. No network access or API key is used in sample mode.
 
-| Parameter | Options | Default |
-|-----------|---------|---------|
-| Scrape size | 50 / 100 / 300 pages | 50 |
-| Model | gpt-4o / gpt-5-mini / gpt-5.2 | gpt-5-mini |
-| Request delay | 0.3s / 0.6s / 1.2s | 0.6s |
-| Top-k paragraphs | 5-100 | 20 |
-
-## Individual Scripts
-
-Run pipeline steps independently:
+For a different port or no automatic browser launch:
 
 ```bash
-python run_crawl.py          # Just crawl
-python run_trim.py           # Score and trim content
-python run_synthesize.py     # Build evidence packs
-python run_report.py         # Generate XLSX
-python run_offering_map.py   # Generate DOCX
+python run_wizard.py --no-browser --port 8770
 ```
 
-## Cross-Domain Positioning Analysis
+## What one run produces
 
-The positioning analyzer measures how widely configurable language themes
-appear across a set of crawled websites. It separates site-wide presence,
-homepage usage, and title/heading prominence, and can plot when themes first
-appeared on dated pages.
+The browser wizard is additive: it runs the individual-company evidence pipeline for every domain and then builds the cross-domain positioning analysis.
 
-First crawl each domain into its own directory:
+| Scope | Artifact | What it contains |
+|---|---|---|
+| Every page | `pages.jsonl` | Raw captured metadata and readable page text |
+| Every domain | `pages_scored.jsonl` | Page-level relevance scores and keep decisions |
+| Every domain | `snippets.jsonl` | Ranked, evidence-bearing paragraphs |
+| Every domain | `keep_urls.txt` | URLs retained for deeper analysis |
+| Every domain | `evidence_packs.jsonl` | Compact source bundles grouped by URL |
+| Every domain | `core_web_content_scrape.xlsx` | Full structured page workbook |
+| Every domain | `synthesis_input.json` | Compact evidence prepared for an LLM |
+| Every domain | `synthesis_prompt.txt` | A ready-to-use, evidence-constrained prompt |
+| Every domain, optional | `core_web_content_scrape_summarized.xlsx` | AI summaries added to the page workbook |
+| Every domain, optional | `competitive_offering_map.docx` | AI-generated offering map with source evidence |
+| Whole market | `positioning_saturation.xlsx` | Summary, presence, mentions, phrase, heading, and timeline sheets |
+| Whole market | `positioning_saturation.png` | Share-of-market language saturation chart |
+| Whole market | `positioning_timeline.png` | First-seen language timeline |
+| Whole market | `raw_corpus.md` | Linked, numbered Markdown pages for the complete crawl |
+| Whole run | `all_outputs.zip` | Every generated file in one download |
+
+AI artifacts are optional. A live run adds them when `OPENAI_API_KEY` is set; missing credentials or an AI failure do not discard the deterministic crawl, evidence, spreadsheets, charts, or corpus.
+
+## Sample and live modes
+
+**Sample mode** creates small synthetic crawl records for the domains and themes entered in the wizard. It is deterministic, makes no network requests, and never calls OpenAI. Use it to test installation, outputs, and downstream automation.
+
+**Live mode** crawls the submitted public sites sequentially, respecting the page limit and request delay. A failed domain is reported without erasing successful domains. Cross-domain analysis requires usable data from at least two domains.
+
+To enable the optional AI workbooks and offering maps for live runs, set the key in your shell—not in the browser:
 
 ```bash
-python run_crawl.py \
-  --domain alpha.example \
-  --out data/alpha.example/crawl \
-  --max-pages 60
-
-python run_crawl.py \
-  --domain beta.example \
-  --out data/beta.example/crawl \
-  --max-pages 60
+export OPENAI_API_KEY="your-key"
+python run_wizard.py
 ```
 
-Then run the cross-domain analysis with a theme configuration:
+## Run directory
+
+Every browser run receives a server-generated ID and stays beneath `runs/`. The browser cannot choose a filesystem path or download anything outside its own manifest.
+
+```text
+runs/<run-id>/
+├── data/
+│   └── <domain>/
+│       ├── crawl/pages.jsonl
+│       ├── scored/
+│       │   ├── pages_scored.jsonl
+│       │   ├── snippets.jsonl
+│       │   └── keep_urls.txt
+│       ├── evidence/evidence_packs.jsonl
+│       └── export/
+│           ├── core_web_content_scrape.xlsx
+│           ├── synthesis_input.json
+│           ├── synthesis_prompt.txt
+│           ├── core_web_content_scrape_summarized.xlsx  # optional
+│           └── competitive_offering_map.docx            # optional
+└── positioning/
+    ├── positioning_saturation.xlsx
+    ├── positioning_saturation.png
+    ├── positioning_timeline.png
+    ├── raw_corpus.md
+    └── all_outputs.zip
+```
+
+`runs/` is ignored by Git. The ZIP excludes itself.
+
+## Configure language themes
+
+In the wizard, each theme has a display name and one or more equivalent phrases. Matching is case-insensitive. For example:
+
+```text
+Theme: Speed framing
+Phrases: fast, instant, real-time
+```
+
+The optional focus domain is highlighted in the workbook. The first two themes appear on the timeline unless a lower-level run supplies explicit timeline themes.
+
+For the command-line analyzer, copy the neutral example and edit it:
+
+```json
+{
+  "Speed framing": ["fast", "instant", "real-time"],
+  "Trust framing": ["trusted", "verified", "transparent"]
+}
+```
+
+Then analyze any existing `data/<domain>/crawl/pages.jsonl` folders:
 
 ```bash
 python run_positioning.py \
@@ -101,52 +125,69 @@ python run_positioning.py \
   --focus alpha.example
 ```
 
-The theme file is a JSON object whose keys are theme labels and whose values
-are lists of phrases to count. The example file is a neutral starting point;
-copy it and replace the themes with language relevant to the market being
-studied.
+Use repeated `--timeline-theme "Theme name"` arguments to select timeline series.
 
-The analyzer writes:
+## Lower-level commands
 
-- `positioning_saturation.xlsx` — summary, presence, mentions, phrase-level,
-  heading-prominence, and first-seen timeline sheets
-- `positioning_saturation.png` — site/homepage/heading share comparison
-- `positioning_timeline.png` — selected themes plotted by first-seen month
+The browser is the easiest complete path. Individual stages remain available for scripts and debugging:
 
-Use repeated `--timeline-theme "Theme name"` options to choose timeline
-series. Without them, the first two configured themes are used. Crawls made
-before title, heading, and publication-date metadata was added still work;
-their heading and timeline cells remain empty.
-
-The crawl and positioning-analysis path does not require an OpenAI API key.
-
-## Output Structure
-
-```
-data/
-└── competitor-domain/
-    ├── crawl/
-    │   └── pages.jsonl
-    ├── scored/
-    │   ├── pages_scored.jsonl
-    │   ├── snippets.jsonl
-    │   └── keep_urls.txt
-    ├── evidence/
-    │   └── evidence_packs.jsonl
-    └── export/
-        ├── core_web_content_scrape.xlsx
-        └── competitive_offering_map.docx
+```bash
+python run_crawl.py --help
+python run_trim.py --help
+python run_synthesize.py --help
+python run_report.py --help
+python run_offering_map.py --help
+python run_positioning.py --help
 ```
 
-## Requirements
+The pipeline is deliberately file-based:
 
-- Python 3.10+
-- OpenAI API key
-- Playwright (for JS-rendered pages)
+```text
+domains
+  → crawl
+  → score and trim
+  → evidence packs
+  → scrape workbooks and synthesis inputs
+  → optional AI reports
+  → cross-domain workbook, charts, corpus, and ZIP
+```
 
-## Configuration
+That makes intermediate evidence inspectable and lets another tool consume any stage without rerunning the whole workflow.
 
-The wizard handles configuration interactively. For automated/batch runs, see `ci_run.py`.
+## Privacy and crawl etiquette
+
+- The local server binds to `127.0.0.1` by default.
+- Generated runs stay on disk locally and are ignored by Git.
+- Sample mode is fully offline after installation.
+- Live mode requests public pages only; choose a conservative delay and page limit.
+- Review a site’s terms and robots policy before crawling it.
+- API keys are read from the server process environment and are never submitted by the wizard form.
+
+## Troubleshooting
+
+**The wizard does not open automatically.** Visit `http://127.0.0.1:8765`, or start it with `--no-browser` and the port you want.
+
+**A live domain fails.** Try the hostname without a path, increase the delay, or reduce the page limit. The run will continue when enough other domains succeed.
+
+**AI reports are marked skipped.** This is expected in sample mode. For live mode, export `OPENAI_API_KEY` in the same shell before starting the server.
+
+**Browser-rendered pages are incomplete.** Install Playwright’s browser once:
+
+```bash
+playwright install chromium
+```
+
+## Development
+
+Requires Python 3.10 or newer.
+
+```bash
+source .venv/bin/activate
+pytest -q
+node --check ci/static/wizard.js
+```
+
+The test suite covers validation, job isolation, safe downloads, deterministic outputs, Markdown pagination, ZIP membership, workbook calculations, UI contracts, and repository privacy.
 
 ## License
 

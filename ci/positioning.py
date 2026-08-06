@@ -194,10 +194,10 @@ def export_xlsx(
     workbook = Workbook()
     workbook.remove(workbook.active)
 
-    header_fill = PatternFill("solid", fgColor="1F2937")
-    header_font = Font(name="Arial", bold=True, color="FFFFFF")
-    focus_fill = PatternFill("solid", fgColor="FDE68A")
-    presence_fill = PatternFill("solid", fgColor="FECACA")
+    header_fill = PatternFill("solid", fgColor="252525")
+    header_font = Font(name="Overpass", bold=True, color="FFFFFF")
+    focus_fill = PatternFill("solid", fgColor="FFF1A8")
+    presence_fill = PatternFill("solid", fgColor="DCE5F7")
 
     def configure(sheet, header_row: int = 1) -> None:
         sheet.freeze_panes = f"B{header_row + 1}"
@@ -217,7 +217,7 @@ def export_xlsx(
         if focus_domain in domains:
             cell = sheet.cell(row=1, column=domains.index(focus_domain) + offset)
             cell.fill = focus_fill
-            cell.font = Font(name="Arial", bold=True, color="111111")
+            cell.font = Font(name="Overpass", bold=True, color="252525")
 
     summary = workbook.create_sheet("Summary")
     summary.append(["Language saturation summary", "Anywhere", "Homepage", "Headings"])
@@ -339,7 +339,7 @@ def make_saturation_chart(result: dict, out_path: str | Path) -> Path:
 
     y = list(range(len(themes)))
     fig, axis = plt.subplots(figsize=(9, max(4.6, len(themes) * 0.65)))
-    styles = [("anywhere", 0.25, "#94A3B8"), ("homepage", 0, "#DC2626"), ("headings", -0.25, "#F59E0B")]
+    styles = [("anywhere", 0.25, "#9A9790"), ("homepage", 0, "#315FC3"), ("headings", -0.25, "#E0BD20")]
     for label, offset, color in styles:
         axis.barh([value + offset for value in y], series[label], height=0.24, color=color, label=label)
     axis.set_yticks(y)
@@ -379,19 +379,19 @@ def make_timeline_chart(
 
     fig, axis = plt.subplots(figsize=(10, max(3.2, len(result["domains"]) * 0.6 + 1.5)))
     if not points:
-        axis.text(0.5, 0.5, "No dated matching pages found", ha="center", va="center", transform=axis.transAxes, color="#64748B")
+        axis.text(0.5, 0.5, "No dated matching pages found", ha="center", va="center", transform=axis.transAxes, color="#66635F")
         axis.axis("off")
     else:
         domains = sorted({domain for domain, _, _ in points})
         positions = {domain: index for index, domain in enumerate(domains)}
-        colors = plt.get_cmap("tab10")
+        palette = ["#315FC3", "#E0BD20", "#39734B", "#A33B32", "#66635F"]
         for theme_index, theme in enumerate(themes):
             theme_points = [(domain, date) for domain, point_theme, date in points if point_theme == theme]
             axis.scatter(
                 [date for _, date in theme_points],
                 [positions[domain] for domain, _ in theme_points],
                 label=theme,
-                color=colors(theme_index),
+                color=palette[theme_index % len(palette)],
                 s=80,
             )
         axis.set_yticks(list(positions.values()))
