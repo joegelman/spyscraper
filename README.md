@@ -6,7 +6,7 @@
 
 Spyscraper turns a market’s public websites into source evidence, per-company reports, and a cross-market map of the language everyone is claiming.
 
-It runs locally. Start with a deterministic sample, then switch to a live crawl when the workflow looks right.
+It runs locally. **Main run** is the default complete workflow; **Demo run** remains available for a fast synthetic preview.
 
 ![Spyscraper local wizard](docs/assets/wizard.png)
 
@@ -20,7 +20,7 @@ pip install -r requirements.txt
 python run_wizard.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765), keep **Sample** selected, and run the pre-filled example. No network access or API key is used in sample mode.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). On first launch, enter an OpenAI API key once; the wizard stores it locally and never displays it again. After setup, **Main run** is selected by default. Run the pre-filled example for the complete workflow, or choose **Demo run** for a fast synthetic preview.
 
 For a different port or no automatic browser launch:
 
@@ -50,20 +50,32 @@ The browser wizard is additive: it runs the individual-company evidence pipeline
 | Whole market | `raw_corpus.md` | Linked, numbered Markdown pages for the complete crawl |
 | Whole run | `all_outputs.zip` | Every generated file in one download |
 
-AI artifacts are optional. A live run adds them when `OPENAI_API_KEY` is set; missing credentials or an AI failure do not discard the deterministic crawl, evidence, spreadsheets, charts, or corpus.
+AI artifacts are optional. When a key is configured, both Main run and Demo run attempt the AI workbook summaries and offering maps. Missing credentials or an AI failure do not discard the deterministic crawl or demo data, evidence, spreadsheets, charts, or corpus.
 
-## Sample and live modes
+## AI setup and run modes
 
-**Sample mode** creates small synthetic crawl records for the domains and themes entered in the wizard. It is deterministic, makes no network requests, and never calls OpenAI. Use it to test installation, outputs, and downstream automation.
+On first launch, the browser wizard asks for an OpenAI API key before showing the workflow. It stores exactly `OPENAI_API_KEY` in a repository-local `.env` file, creating or replacing that file atomically with owner read/write permissions (`0600`). The file is ignored by Git, stays outside `runs/`, and the key is not returned by the setup API or included in job snapshots, logs, generated reports, or `all_outputs.zip`.
 
-**Live mode** crawls the submitted public sites sequentially, respecting the page limit and request delay. A failed domain is reported without erasing successful domains. Cross-domain analysis requires usable data from at least two domains.
+Use **Replace API key** in the wizard header to rotate the saved key. The current key is never shown, and the password field is cleared after every save attempt.
 
-To enable the optional AI workbooks and offering maps for live runs, set the key in your shell—not in the browser:
+**Main run** is selected by default. It crawls the submitted public sites sequentially, respecting the page limit and request delay. A failed domain is reported without erasing successful domains. Cross-domain analysis requires usable data from at least two domains. When setup is complete, Main run attempts both optional AI report stages.
+
+**Demo run** creates small synthetic crawl records for the domains and themes entered in the wizard. It makes no website requests and is useful for checking the workflow, outputs, and downstream automation. It remains available without changing the default; with a configured key, Demo run also attempts the optional AI report stages.
+
+### Advanced terminal override
+
+The browser setup is the recommended path. For automation or an explicit override, export `OPENAI_API_KEY` before starting the server:
 
 ```bash
 export OPENAI_API_KEY="your-key"
 python run_wizard.py
 ```
+
+An `OPENAI_API_KEY` already present in the server process takes precedence over the saved `.env` value; the saved file does not override it. If that process value is invalid, unset or replace it and restart the server before using the browser’s key-rotation control.
+
+### Recover from invalid credentials
+
+Credential validation happens when the AI stages run, not when a non-empty value is saved. If an AI request is rejected, the deterministic outputs are preserved and the results view reports the AI failure. Use **Replace API key**, enter a valid key, and run again. If the server was started with an environment override, update or unset that variable and restart first so it no longer takes precedence.
 
 ## Run directory
 
@@ -158,18 +170,18 @@ That makes intermediate evidence inspectable and lets another tool consume any s
 
 - The local server binds to `127.0.0.1` by default.
 - Generated runs stay on disk locally and are ignored by Git.
-- Sample mode is fully offline after installation.
-- Live mode requests public pages only; choose a conservative delay and page limit.
+- Demo run is offline for website crawling; configured Demo runs still attempt the optional AI stages.
+- Main run requests public pages only; choose a conservative delay and page limit.
 - Review a site’s terms and robots policy before crawling it.
-- API keys are read from the server process environment and are never submitted by the wizard form.
+- API keys are saved locally by the wizard or read from the server process environment; the browser never displays the current key.
 
 ## Troubleshooting
 
 **The wizard does not open automatically.** Visit `http://127.0.0.1:8765`, or start it with `--no-browser` and the port you want.
 
-**A live domain fails.** Try the hostname without a path, increase the delay, or reduce the page limit. The run will continue when enough other domains succeed.
+**A Main run domain fails.** Try the hostname without a path, increase the delay, or reduce the page limit. The run will continue when enough other domains succeed.
 
-**AI reports are marked skipped.** This is expected in sample mode. For live mode, export `OPENAI_API_KEY` in the same shell before starting the server.
+**AI reports are marked skipped or failed.** Skipped means no usable key is configured. Failed means an AI request was rejected or unavailable; deterministic outputs remain available. Use **Replace API key** and run again, or update the advanced terminal override and restart the server.
 
 **Browser-rendered pages are incomplete.** Install Playwright’s browser once:
 

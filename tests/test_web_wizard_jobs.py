@@ -9,6 +9,12 @@ import pytest
 from ci.web_wizard import WizardJobs, validate_job_spec
 
 
+@pytest.fixture(autouse=True)
+def clear_openai_api_key(monkeypatch):
+    """Keep ordinary jobs independent of developer credentials."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
 def sample_spec():
     return validate_job_spec(
         {
@@ -75,13 +81,14 @@ def test_raw_corpus_is_paginated_and_links_every_domain(tmp_path):
     assert "## Crawl failures" in corpus
 
 
-def test_sample_job_builds_deterministic_domain_reports(tmp_path):
+def test_sample_job_skips_ai_reports_when_no_key_is_configured(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     jobs = WizardJobs(tmp_path)
     created = jobs.start(sample_spec())
     completed = wait_for_terminal(jobs, created["id"])
     domain_root = tmp_path / created["id"] / "data" / "alpha.example"
 
-    assert completed["ai_status"] == "skipped in sample mode"
+    assert completed["ai_status"] == "skipped; OPENAI_API_KEY is not configured"
     assert (domain_root / "scored" / "pages_scored.jsonl").is_file()
     assert (domain_root / "scored" / "snippets.jsonl").is_file()
     assert (domain_root / "scored" / "keep_urls.txt").is_file()
@@ -89,6 +96,52 @@ def test_sample_job_builds_deterministic_domain_reports(tmp_path):
     assert (domain_root / "export" / "core_web_content_scrape.xlsx").is_file()
     assert (domain_root / "export" / "synthesis_input.json").is_file()
     assert (domain_root / "export" / "synthesis_prompt.txt").is_file()
+
+
+def test_sample_job_runs_optional_ai_reports_when_key_is_available(tmp_path, monkeypatch):
+    commands = []
+
+    def fake_subprocess(command, **kwargs):
+        commands.append(command)
+        out_path = Path(command[command.index("--out") + 1])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"generated")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "configured-for-demo-test")
+    monkeypatch.setattr("ci.web_wizard.subprocess.run", fake_subprocess)
+    jobs = WizardJobs(tmp_path)
+
+    created = jobs.start(sample_spec())
+    completed = wait_for_terminal(jobs, created["id"])
+
+    assert completed["status"] == "completed", completed.get("error")
+    assert completed["ai_status"] == "complete"
+    assert len(commands) == 6
+    assert all(command[1] in {
+        "ci/summarize_xlsx_openai.py",
+        "ci/make_offering_docx_openai.py",
+    } for command in commands)
+
+
+def test_job_snapshots_and_archives_exclude_env_files_and_key_bytes(tmp_path, monkeypatch):
+    key = "sk-secret-that-must-not-be-exported"
+
+    def fake_subprocess(command, **kwargs):
+        raise RuntimeError(f"AI request failed for {key}")
+
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    monkeypatch.setattr("ci.web_wizard.subprocess.run", fake_subprocess)
+    jobs = WizardJobs(tmp_path)
+    created = jobs.start(sample_spec())
+    completed = wait_for_terminal(jobs, created["id"])
+
+    assert completed["status"] == "completed", completed.get("error")
+    assert key not in json.dumps(completed)
+    assert ".env" not in json.dumps(completed)
+    archive = jobs.resolve_output(created["id"], "all_outputs")
+    with zipfile.ZipFile(archive) as bundle:
+        assert all(Path(name).name != ".env" for name in bundle.namelist())
+        assert all(key.encode() not in bundle.read(name) for name in bundle.namelist())
 
 
 def test_zip_contains_complete_run_but_not_itself(tmp_path):

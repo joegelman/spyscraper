@@ -38,7 +38,9 @@ a { color: var(--cobalt); }
 .masthead { display: flex; align-items: flex-start; justify-content: space-between; gap: 30px; margin-bottom: 26px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; font: 700 22px/1 Overpass, Verdana, sans-serif; letter-spacing: -.03em; }
 .brand img { width: 38px; height: 38px; }
-.masthead > p { max-width: 370px; margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.masthead-copy { max-width: 370px; text-align: right; }
+.masthead-copy p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.key-rotation { margin-top: 5px; padding: 4px 0; }
 
 .trace { position: relative; margin-bottom: 14px; padding: 0 14px; }
 .trace ol { display: flex; justify-content: space-between; position: relative; z-index: 2; margin: 0; padding: 0; list-style: none; }
@@ -54,6 +56,12 @@ a { color: var(--cobalt); }
 .stage-frame { min-height: 500px; padding: 35px 42px 38px; border: 1px solid #c8c6c0; border-radius: 6px; background: var(--surface); box-shadow: 0 2px 8px rgba(50, 48, 43, .08), inset 0 1px #fff; }
 .stage { width: 100%; }
 .stage[hidden] { display: none; }
+.setup-view { min-height: 0; max-width: 510px; margin: 42px auto 0; }
+.setup-view .stage-heading { max-width: 430px; }
+.setup-status { min-height: 20px; margin: 10px 0 -4px; color: var(--muted); font-size: 11px; }
+.setup-status:not(:empty) { color: var(--ink); }
+.setup-view .actions { justify-content: flex-end; }
+.setup-view .actions span { margin-right: auto; }
 .stage-heading { margin-bottom: 26px; }
 .stage-heading > span { color: var(--cobalt); font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 h1, h2, .button { font-family: Overpass, Verdana, sans-serif; }
@@ -65,7 +73,7 @@ h1, h2, .button { font-family: Overpass, Verdana, sans-serif; }
 .field-label, label > span, legend { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 700; }
 .focus-label { margin-top: 24px; }
 .field-label em { color: var(--muted); font-size: 10px; font-style: normal; font-weight: 400; }
-textarea, input[type="text"], input[type="number"], select {
+textarea, input[type="text"], input[type="password"], input[type="number"], select {
   width: 100%; padding: 10px 11px; border: 1px solid #aaa7a0; border-radius: 3px; background: #fff; color: var(--ink); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .07); outline: none;
 }
 textarea { min-height: 132px; resize: vertical; font: 12px/1.7 Verdana, Arial, sans-serif; }
@@ -136,7 +144,9 @@ figure img { display: block; width: 100%; min-height: 160px; object-fit: contain
 @media (max-width: 620px) {
   .workbench { width: min(100% - 20px, 720px); padding-top: 20px; }
   .masthead { display: block; margin-bottom: 20px; }
-  .masthead > p { margin-top: 12px; }
+  .masthead-copy { max-width: none; text-align: left; }
+  .masthead-copy p { margin-top: 12px; }
+  .key-rotation { margin-left: 0; }
   .trace { padding: 0; }
   .trace li b { font-size: 9px; }
   .stage-frame { min-height: 0; padding: 27px 20px 26px; }

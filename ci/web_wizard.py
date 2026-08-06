@@ -12,6 +12,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
+from ci.local_config import (
+    load_saved_environment,
+    openai_is_configured,
+    save_openai_key,
+)
 from ci.positioning import (
     analyze,
     export_xlsx,
@@ -339,59 +344,56 @@ class WizardJobs:
                 key: {"path": path, "label": label}
                 for key, (path, label) in domain_outputs.items()
             })
-            ai_status = "skipped in sample mode"
-            if spec["mode"] == "live":
-                if os.environ.get("OPENAI_API_KEY"):
-                    ai_failures = []
-                    for domain in successful_domains:
-                        export_dir = job_root / "data" / domain / "export"
-                        scrape_path = export_dir / "core_web_content_scrape.xlsx"
-                        summary_path = export_dir / "core_web_content_scrape_summarized.xlsx"
-                        offering_path = export_dir / "competitive_offering_map.docx"
-                        try:
-                            subprocess.run(
-                                [
-                                    sys.executable,
-                                    "ci/summarize_xlsx_openai.py",
-                                    "--xlsx", str(scrape_path),
-                                    "--out", str(summary_path),
-                                    "--model", "gpt-5-mini",
-                                ],
-                                check=True,
-                                cwd=Path(__file__).resolve().parents[1],
-                                env=os.environ.copy(),
-                            )
-                            subprocess.run(
-                                [
-                                    sys.executable,
-                                    "ci/make_offering_docx_openai.py",
-                                    "--vendor", domain,
-                                    "--domain", domain,
-                                    "--xlsx", str(summary_path),
-                                    "--out", str(offering_path),
-                                    "--model", "gpt-5-mini",
-                                    "--max-rows", "20",
-                                ],
-                                check=True,
-                                cwd=Path(__file__).resolve().parents[1],
-                                env=os.environ.copy(),
-                            )
-                            prefix = f"data/{domain}/export"
-                            for key, path, label in (
-                                ("ai_scrape", f"{prefix}/{summary_path.name}", f"{domain} — AI-summarized workbook"),
-                                ("offering_map", f"{prefix}/{offering_path.name}", f"{domain} — offering map"),
-                            ):
-                                manifest[output_key(domain, key)] = {
-                                    "path": path, "label": label
-                                }
-                        except Exception as exc:
-                            ai_failures.append(f"{domain}: {exc}")
-                    ai_status = (
-                        "complete" if not ai_failures
-                        else "optional reports failed — " + "; ".join(ai_failures)
-                    )
-                else:
-                    ai_status = "skipped; OPENAI_API_KEY is not configured"
+            ai_status = "skipped; OPENAI_API_KEY is not configured"
+            if openai_is_configured():
+                ai_failures = []
+                for domain in successful_domains:
+                    export_dir = job_root / "data" / domain / "export"
+                    scrape_path = export_dir / "core_web_content_scrape.xlsx"
+                    summary_path = export_dir / "core_web_content_scrape_summarized.xlsx"
+                    offering_path = export_dir / "competitive_offering_map.docx"
+                    try:
+                        subprocess.run(
+                            [
+                                sys.executable,
+                                "ci/summarize_xlsx_openai.py",
+                                "--xlsx", str(scrape_path),
+                                "--out", str(summary_path),
+                                "--model", "gpt-5-mini",
+                            ],
+                            check=True,
+                            cwd=Path(__file__).resolve().parents[1],
+                            env=os.environ.copy(),
+                        )
+                        subprocess.run(
+                            [
+                                sys.executable,
+                                "ci/make_offering_docx_openai.py",
+                                "--vendor", domain,
+                                "--domain", domain,
+                                "--xlsx", str(summary_path),
+                                "--out", str(offering_path),
+                                "--model", "gpt-5-mini",
+                                "--max-rows", "20",
+                            ],
+                            check=True,
+                            cwd=Path(__file__).resolve().parents[1],
+                            env=os.environ.copy(),
+                        )
+                        prefix = f"data/{domain}/export"
+                        for key, path, label in (
+                            ("ai_scrape", f"{prefix}/{summary_path.name}", f"{domain} — AI-summarized workbook"),
+                            ("offering_map", f"{prefix}/{offering_path.name}", f"{domain} — offering map"),
+                        ):
+                            manifest[output_key(domain, key)] = {
+                                "path": path, "label": label
+                            }
+                    except Exception:
+                        ai_failures.append(domain)
+                ai_status = (
+                    "complete" if not ai_failures
+                    else "optional reports failed — " + "; ".join(ai_failures)
+                )
             write_run_zip(job_root, output_dir / "all_outputs.zip")
             self._update(
                 job_id,
@@ -414,13 +416,27 @@ class WizardJobs:
                     self._active_job = None
 
 
-def create_app(run_root: str | Path = "runs", jobs: WizardJobs | None = None):
+def create_app(
+    run_root: str | Path = "runs",
+    jobs: WizardJobs | None = None,
+    env_path: str | Path | None = None,
+):
     """Create the localhost wizard application."""
     from flask import Flask, jsonify, render_template, request, send_file, url_for
+
+    process_key_exists = "OPENAI_API_KEY" in os.environ
+    env_path = (
+        Path(env_path)
+        if env_path is not None
+        else Path(__file__).resolve().parents[1] / ".env"
+    )
+    load_saved_environment(env_path)
 
     app = Flask(__name__)
     manager = jobs or WizardJobs(run_root)
     app.config["WIZARD_JOBS"] = manager
+    app.config["WIZARD_ENV_PATH"] = env_path
+    app.config["WIZARD_PROCESS_KEY_EXISTS"] = process_key_exists
 
     def public_snapshot(snapshot: dict) -> dict:
         enriched = deepcopy(snapshot)
@@ -433,6 +449,27 @@ def create_app(run_root: str | Path = "runs", jobs: WizardJobs | None = None):
     @app.get("/")
     def index():
         return render_template("wizard.html")
+
+    @app.get("/api/setup")
+    def setup_status():
+        return jsonify(configured=openai_is_configured())
+
+    @app.post("/api/setup")
+    def save_setup():
+        payload = request.get_json(silent=True)
+        try:
+            if not isinstance(payload, dict):
+                raise ValueError("Request must be a JSON object.")
+            key = payload.get("openai_api_key")
+            save_openai_key(env_path, key)
+            if not app.config["WIZARD_PROCESS_KEY_EXISTS"]:
+                os.environ.pop("OPENAI_API_KEY", None)
+                load_saved_environment(env_path)
+        except (TypeError, ValueError) as exc:
+            return jsonify(error=str(exc)), 400
+        except OSError:
+            return jsonify(error="Unable to save the OpenAI key."), 500
+        return jsonify(configured=True)
 
     @app.post("/api/jobs")
     def create_job():

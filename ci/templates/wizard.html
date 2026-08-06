@@ -15,9 +15,31 @@
         <img src="{{ url_for('static', filename='spyscraper-mark.svg') }}" alt="">
         <span>Spyscraper</span>
       </a>
-      <p>Turn a market’s websites into evidence, reports, and a map of the language everyone is claiming.</p>
+      <div class="masthead-copy">
+        <p>Turn a market’s websites into evidence, reports, and a map of the language everyone is claiming.</p>
+        <button id="rotate-key" class="text-button key-rotation" type="button" hidden>Replace API key</button>
+      </div>
     </header>
 
+    <section id="setup-view" class="setup-view stage-frame" aria-labelledby="setup-title" hidden>
+      <div class="stage-heading">
+        <span>First launch</span>
+        <h1 id="setup-title">Enable AI reports</h1>
+        <p>Add an OpenAI API key to create AI reports in both main and demo runs. The key is saved locally for this workbench.</p>
+      </div>
+      <form id="setup-form">
+        <label class="field-label" for="openai-api-key">OpenAI API key</label>
+        <input id="openai-api-key" name="openai_api_key" type="password" autocomplete="off" required>
+        <p id="setup-status" class="setup-status" role="status" aria-live="polite"></p>
+        <div class="actions">
+          <button id="cancel-setup" class="button quiet" type="button" hidden>Cancel</button>
+          <span></span>
+          <button class="button primary" type="submit">Save key</button>
+        </div>
+      </form>
+    </section>
+
+    <div id="workflow-view" hidden>
     <nav class="trace" aria-label="Wizard progress">
       <div class="trace-line" aria-hidden="true"><span id="trace-fill"></span></div>
       <ol>
@@ -33,15 +55,15 @@
       <div id="message" class="message" aria-live="polite"></div>
 
       <section class="stage is-visible" data-stage="1" aria-labelledby="domains-title">
-        <div class="stage-heading"><span>Step 1 of 5</span><h1 id="domains-title">Choose the field</h1><p>Enter one domain per line. Start with sample mode to see the complete workflow without touching the network.</p></div>
+        <div class="stage-heading"><span>Step 1 of 5</span><h1 id="domains-title">Choose the field</h1><p>Enter one domain per line. Main run is the default for the complete workflow; choose Demo run for a fast preview without crawling submitted websites.</p></div>
         <label class="field-label" for="domains">Domains</label>
         <textarea id="domains" rows="6" spellcheck="false">alpha.example
 beta.example
 gamma.example</textarea>
         <fieldset class="mode-switch">
           <legend>Run mode</legend>
-          <label><input type="radio" name="mode" value="sample" checked><span><b>Sample</b><small>Fast · no network · no AI</small></span></label>
-          <label><input type="radio" name="mode" value="live"><span><b>Live crawl</b><small>Reads the submitted sites</small></span></label>
+          <label><input type="radio" name="mode" value="live" checked><span><b>Main run</b><small>Reads submitted sites · AI reports</small></span></label>
+          <label><input type="radio" name="mode" value="sample"><span><b>Demo run</b><small>Fast sample field · AI reports</small></span></label>
         </fieldset>
         <div class="field-grid">
           <label><span>Pages per site</span><input id="max-pages" type="number" min="1" max="300" value="30"></label>
@@ -62,7 +84,7 @@ gamma.example</textarea>
       <section class="stage" data-stage="3" aria-labelledby="review-title" hidden>
         <div class="stage-heading"><span>Step 3 of 5</span><h1 id="review-title">Check the run</h1><p>Everything stays under a new local run folder.</p></div>
         <div id="review-grid" class="review-grid"></div>
-        <p class="ai-note"><b>AI reports:</b> Sample mode always skips them. Live mode adds them only when <code>OPENAI_API_KEY</code> is available.</p>
+        <p class="ai-note"><b>AI reports enabled.</b> This run will create reports using the saved key.</p>
         <div class="actions"><button class="button quiet" data-back>Back</button><button id="start-run" class="button primary">Run analysis</button></div>
       </section>
 
@@ -87,6 +109,7 @@ gamma.example</textarea>
         <a id="workbook-download" class="visually-hidden" href="#">Download workbook</a>
       </section>
     </section>
+    </div>
   </main>
 
   <template id="theme-row-template">
