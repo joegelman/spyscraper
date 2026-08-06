@@ -3,10 +3,47 @@ const traceItems = [...document.querySelectorAll(".trace li")];
 const message = document.querySelector("#message");
 const themeList = document.querySelector("#theme-list");
 const themeTemplate = document.querySelector("#theme-row-template");
+const setupView = document.querySelector("#setup-view");
+const workflowView = document.querySelector("#workflow-view");
+const setupForm = document.querySelector("#setup-form");
+const setupKeyInput = document.querySelector("#openai-api-key");
+const setupStatus = document.querySelector("#setup-status");
+const rotateKeyButton = document.querySelector("#rotate-key");
+const cancelSetupButton = document.querySelector("#cancel-setup");
 let currentStep = 1;
 let pollTimer = null;
+let isConfigured = false;
 
 function showMessage(text = "") { message.textContent = text; }
+
+function showWorkflow() {
+  setupView.hidden = true;
+  workflowView.hidden = false;
+  rotateKeyButton.hidden = false;
+}
+
+function showSetup() {
+  workflowView.hidden = true;
+  setupView.hidden = false;
+  rotateKeyButton.hidden = true;
+  cancelSetupButton.hidden = !isConfigured;
+  setupStatus.textContent = "";
+  setupKeyInput.focus();
+}
+
+async function loadSetupStatus() {
+  try {
+    const response = await fetch("/api/setup");
+    const data = await response.json();
+    if (!response.ok || typeof data.configured !== "boolean") throw new Error("Could not check AI report setup.");
+    isConfigured = data.configured;
+    if (isConfigured) showWorkflow();
+    else showSetup();
+  } catch (error) {
+    showSetup();
+    setupStatus.textContent = "Could not check AI report setup. Enter a key to continue.";
+  }
+}
 
 function showStep(step) {
   currentStep = step;
@@ -81,7 +118,7 @@ function renderReview() {
   const data = payload();
   const blocks = [
     ["Field", `${data.domains.length} domains`, data.domains],
-    ["Mode", data.mode === "sample" ? "Sample run" : "Live crawl", [`${data.max_pages} pages/site`, `${data.delay}s delay`]],
+    ["Mode", data.mode === "sample" ? "Demo run" : "Main run", [`${data.max_pages} pages/site`, `${data.delay}s delay`]],
     ["Language", `${data.themes.length} themes`, data.themes.map((item) => item.name)],
     ["Focus", data.focus_domain || "No highlighted domain", ["Workbook + 2 charts"]],
   ];
@@ -152,6 +189,28 @@ document.querySelectorAll("[data-next]").forEach((button) => button.addEventList
 }));
 document.querySelectorAll("[data-back]").forEach((button) => button.addEventListener("click", () => showStep(currentStep - 1)));
 document.querySelector("#add-theme").addEventListener("click", () => addTheme());
+rotateKeyButton.addEventListener("click", showSetup);
+cancelSetupButton.addEventListener("click", showWorkflow);
+setupForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setupStatus.textContent = "Saving key…";
+  try {
+    const response = await fetch("/api/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ openai_api_key: setupKeyInput.value }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.configured) throw new Error(data.error || "Could not save the API key.");
+    isConfigured = true;
+    setupStatus.textContent = "AI reports enabled.";
+    showWorkflow();
+  } catch (error) {
+    setupStatus.textContent = error.message;
+  } finally {
+    setupKeyInput.value = "";
+  }
+});
 document.querySelector("#start-run").addEventListener("click", async () => {
   showStep(4);
   renderDomainStatus(domains().map((name) => ({ name, status: "waiting" })));
@@ -169,3 +228,4 @@ window.addEventListener("resize", () => showStep(currentStep));
 addTheme("Speed framing", "fast, instant, real-time");
 addTheme("Trust framing", "trusted, verified, transparent");
 showStep(1);
+loadSetupStatus();
