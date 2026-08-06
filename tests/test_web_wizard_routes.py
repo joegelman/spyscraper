@@ -1,6 +1,8 @@
 import os
 import time
 
+import pytest
+
 from ci import local_config
 from ci.web_wizard import create_app
 
@@ -27,6 +29,12 @@ def wait_for_completion(client, status_url, timeout=15):
             return body
         time.sleep(0.05)
     raise AssertionError("job did not finish")
+
+
+@pytest.fixture(autouse=True)
+def clear_openai_api_key(monkeypatch):
+    """Keep route tests independent of developer credentials."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
 def test_setup_status_is_unconfigured_on_first_launch(tmp_path, monkeypatch):
@@ -111,7 +119,7 @@ def test_setup_does_not_override_an_existing_blank_process_value(tmp_path, monke
 
 
 def test_index_and_static_assets_are_available(tmp_path):
-    app = create_app(tmp_path)
+    app = create_app(tmp_path, env_path=tmp_path / ".env")
     client = app.test_client()
 
     response = client.get("/")
@@ -120,8 +128,12 @@ def test_index_and_static_assets_are_available(tmp_path):
     assert b"Positioning" in response.data
 
 
-def test_job_routes_run_and_serve_manifest_outputs(tmp_path):
-    app = create_app(tmp_path)
+def test_job_routes_run_and_serve_manifest_outputs(tmp_path, monkeypatch):
+    def forbid_ai_subprocess(*args, **kwargs):
+        raise AssertionError("unconfigured route tests must not run AI subprocesses")
+
+    monkeypatch.setattr("ci.web_wizard.subprocess.run", forbid_ai_subprocess)
+    app = create_app(tmp_path, env_path=tmp_path / ".env")
     client = app.test_client()
 
     created = client.post("/api/jobs", json=payload())
@@ -131,6 +143,7 @@ def test_job_routes_run_and_serve_manifest_outputs(tmp_path):
     assert body["status_url"].startswith("/api/jobs/")
     completed = wait_for_completion(client, body["status_url"])
     assert completed["status"] == "completed", completed.get("error")
+    assert completed["ai_status"] == "skipped; OPENAI_API_KEY is not configured"
 
     workbook = client.get(completed["outputs"]["workbook"]["url"])
     chart = client.get(completed["outputs"]["saturation"]["url"])
@@ -147,7 +160,7 @@ def test_job_routes_run_and_serve_manifest_outputs(tmp_path):
 
 
 def test_routes_return_json_errors_for_bad_requests_and_unknown_jobs(tmp_path):
-    app = create_app(tmp_path)
+    app = create_app(tmp_path, env_path=tmp_path / ".env")
     client = app.test_client()
 
     invalid = client.post("/api/jobs", json={"domains": []})

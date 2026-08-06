@@ -9,6 +9,12 @@ import pytest
 from ci.web_wizard import WizardJobs, validate_job_spec
 
 
+@pytest.fixture(autouse=True)
+def clear_openai_api_key(monkeypatch):
+    """Keep ordinary jobs independent of developer credentials."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
 def sample_spec():
     return validate_job_spec(
         {

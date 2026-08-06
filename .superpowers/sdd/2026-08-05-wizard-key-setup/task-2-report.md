@@ -38,3 +38,21 @@
 ## Concerns
 
 - No functional concerns found in self-review. The focused suite retains the pre-existing third-party deprecation warning noted above.
+
+## Fix round 1: test credential isolation
+
+### Root cause and fix
+
+- Ordinary `WizardJobs` tests inherited `OPENAI_API_KEY` from the developer process. Since sample jobs now intentionally attempt optional AI reports when configured, that could invoke real subprocesses.
+- The route job test used `create_app(tmp_path)` and therefore loaded the repository-default `.env` instead of an isolated temporary file.
+- Both route and job modules now use an autouse fixture that clears `OPENAI_API_KEY` before each test. Every route app construction now receives `env_path=tmp_path / ".env"`; the route job test also replaces `subprocess.run` with a forbidden-call fake and asserts its observable AI status is unconfigured.
+- Tests that intentionally configure a key continue to set test-only values and replace `subprocess.run` themselves.
+
+### Verification
+
+1. `env OPENAI_API_KEY=reviewer-sentinel ./.venv/bin/python -m pytest tests/test_web_wizard_routes.py tests/test_web_wizard_jobs.py tests/test_local_config.py -q && ./.venv/bin/python -m py_compile ci/web_wizard.py && git diff --check`
+   - Result: `26 passed, 1 warning`; compilation and diff check succeeded while the test process began with a nonempty sentinel credential. The sole warning is the existing `tld.utils` `codecs.open()` deprecation warning.
+
+### Commit
+
+- `Fix test credential isolation`
